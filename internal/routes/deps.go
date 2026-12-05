@@ -33,7 +33,7 @@ func Init() {
 	authUc = auth.NewAuthUseCase(aRp, rd, maker, frontendURL)
 
 	uRp := user.NewPostgresRepository(db.DB)
-	userUc = user.NewUserUseCase(uRp, authUc)
+	userUc = user.NewUserUseCase(uRp)
 
 	dRp := document.NewPostgresRepository(db.DB)
 	docUc = document.NewUseCase(dRp, userUc)

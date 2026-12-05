@@ -150,10 +150,6 @@ func (r *PostgresRepository) UpdatePassword(userId uint64, newPassword string) e
 	return r.db.Model(&models.Auth{}).Where("id = ?", userId).Update("password_hash", newPassword).Error
 }
 
-func (r *PostgresRepository) ChangeCompleteProfile(userId uint64, complete bool) error {
-	return r.db.Model(&models.Auth{}).Where("id = ?", userId).Update("full_profile", complete).Error
-}
-
 func (r *PostgresRepository) SetTwoFactor(userId uint64, enabled bool, secret string) error {
 	updates := map[string]any{
 		"two_factor_enabled": enabled,

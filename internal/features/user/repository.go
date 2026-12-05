@@ -83,7 +83,7 @@ func (r *PostgresRepository) GetEmailByID(ctx context.Context, id uint64) (strin
 }
 
 func (r *PostgresRepository) Create(ctx context.Context, user *models.User) error {
-	return r.db.WithContext(ctx).Create(user).Error
+	return helper.TranslateDBError(r.db.WithContext(ctx).Create(user).Error)
 }
 
 func (r *PostgresRepository) Update(ctx context.Context, id uint64, data map[string]any) error {
@@ -105,4 +105,21 @@ func (r *PostgresRepository) Update(ctx context.Context, id uint64, data map[str
 
 func (r *PostgresRepository) UpdateAvatarURL(ctx context.Context, userID uint64, url string) error {
 	return helper.TranslateDBError(r.db.WithContext(ctx).Model(&models.User{}).Where("id = ?", userID).Update("avatar_url", url).Error)
+}
+
+func (r *PostgresRepository) ChangeCompleteProfile(ctx context.Context, authID uint64, complete bool) error {
+	result := r.db.WithContext(ctx).
+		Model(&models.Auth{}).
+		Where("id = ?", authID).
+		Update("full_profile", complete)
+
+	if result.Error != nil {
+		return helper.TranslateDBError(result.Error)
+	}
+
+	if result.RowsAffected == 0 {
+		return errorsx.ErrNotFound
+	}
+
+	return nil
 }

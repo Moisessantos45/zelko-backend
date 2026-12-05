@@ -4,18 +4,16 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"zelko/internal/features/auth"
 	"zelko/internal/models"
 	"zelko/internal/shared/errorsx"
 )
 
 type UserUseCase struct {
-	repo   Repository
-	ucAuth auth.Service
+	repo Repository
 }
 
-func NewUserUseCase(repo Repository, ucAuth auth.Service) Service {
-	return &UserUseCase{repo: repo, ucAuth: ucAuth}
+func NewUserUseCase(repo Repository) Service {
+	return &UserUseCase{repo: repo}
 }
 
 func (uc *UserUseCase) GetIDByAuthID(ctx context.Context, authID uint64) (uint64, error) {
@@ -61,19 +59,23 @@ func (uc *UserUseCase) Create(ctx context.Context, authID uint64, firstName, las
 	log.Printf("Creating user with AuthID: %d", newUser.AuthID)
 
 	err = uc.repo.WithTransaction(func(repo *PostgresRepository) error {
-		if err := uc.repo.Create(ctx, newUser); err != nil {
+		if err := repo.Create(ctx, newUser); err != nil {
 			return err
 		}
 
-		if err := uc.ucAuth.ChangeCompleteProfile(newUser.AuthID, true); err != nil {
-			return fmt.Errorf("error al actualizar el perfil completo en auth: %v", err)
+		if err := repo.ChangeCompleteProfile(ctx, newUser.AuthID, true); err != nil {
+			return err
 		}
 
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+
 	log.Printf("User created successfully with ID: %d", newUser.ID)
 
-	return newUser, err
+	return newUser, nil
 }
 
 func (uc *UserUseCase) Update(ctx context.Context, authID uint64, firstName *string, lastName *string) error {

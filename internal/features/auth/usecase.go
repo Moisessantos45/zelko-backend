@@ -490,19 +490,6 @@ func (a *AuthUseCase) UpdatePassword(userId uint64, currentPassword string, newP
 	return nil
 }
 
-func (a *AuthUseCase) ChangeCompleteProfile(userId uint64, complete bool) error {
-	if userId == 0 {
-		return fmt.Errorf("El ID de usuario no puede ser cero")
-	}
-
-	err := a.repo.ChangeCompleteProfile(userId, complete)
-	if err != nil {
-		return fmt.Errorf("No se pudo actualizar el perfil")
-	}
-
-	return nil
-}
-
 func (a *AuthUseCase) Deactivate(userId uint64) error {
 	if userId == 0 {
 		return fmt.Errorf("El ID de usuario no puede ser cero")
@@ -564,19 +551,6 @@ func (a *AuthUseCase) DisableTWOFA(userId uint64) error {
 	err := a.repo.SetTwoFactor(userId, false, "")
 	if err != nil {
 		return fmt.Errorf("No se pudo deshabilitar la autenticación de dos factores")
-	}
-
-	return nil
-}
-
-func (a *AuthUseCase) UpdateCompleteProfile(userId uint64) error {
-	if userId == 0 {
-		return fmt.Errorf("El ID de usuario no puede ser cero")
-	}
-
-	err := a.repo.ChangeCompleteProfile(userId, true)
-	if err != nil {
-		return fmt.Errorf("No se pudo actualizar el perfil")
 	}
 
 	return nil

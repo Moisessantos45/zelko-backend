@@ -31,7 +31,6 @@ type Repository interface {
 	UpdateEmail(id uint64, email string) error
 	UpdatePassword(id uint64, newPassword string) error
 	SetTwoFactor(id uint64, enabled bool, secret string) error
-	ChangeCompleteProfile(id uint64, complete bool) error
 	ChangeStatus(id uint64, active bool) error
 	DeleteByID(id uint64) error
 }
@@ -50,8 +49,6 @@ type Service interface {
 	ResetPassword(userId uint64, newPassword string) error
 	UpdatePassword(userId uint64, currentPassword string, newPassword string) error
 	UpdateEmail(ctx context.Context, authID uint64, newEmail string) error
-	UpdateCompleteProfile(userId uint64) error
-	ChangeCompleteProfile(userId uint64, complete bool) error
 	Deactivate(userId uint64) error
 	EnableTWOFA(userId uint64) (string, string, error)
 	VerifyTOTP(userId uint64, code string) (bool, error)
