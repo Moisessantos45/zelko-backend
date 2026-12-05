@@ -55,9 +55,9 @@ func (a *AuthUseCase) createSession(ctx context.Context, user *models.Auth) (str
 }
 
 func (a *AuthUseCase) Register(ctx context.Context, email string, password string) (*models.Auth, error) {
-	existingUser, err := a.repo.ExistsByEmail(email)
+	existingUser, err := a.repo.ExistsByEmail(ctx, email)
 	if err != nil {
-		return nil, fmt.Errorf("no se pudo completar el registro, intente más tarde")
+		return nil, fmt.Errorf("no se pudo completar el registro, intente más tarde: %w", err)
 	}
 
 	if existingUser {
@@ -76,9 +76,9 @@ func (a *AuthUseCase) Register(ctx context.Context, email string, password strin
 
 	newUser.PasswordHash = hashedPassword
 
-	err = a.repo.WithTransaction(func(txRepo *PostgresRepository) error {
-		if err := txRepo.Register(newUser); err != nil {
-			return fmt.Errorf("No se pudo registrar el usuario")
+	err = a.repo.WithTransaction(ctx, func(txRepo *PostgresRepository) error {
+		if err := txRepo.Register(ctx, newUser); err != nil {
+			return fmt.Errorf("No se pudo registrar el usuario: %w", err)
 		}
 
 		if newUser.ID == 0 {
@@ -135,12 +135,18 @@ func (a *AuthUseCase) Login(ctx context.Context, email string, password string) 
 		return nil, "", errorsx.BadRequest("La contraseña debe tener al menos 6 caracteres")
 	}
 
-	user, err := a.repo.GetActiveUserByEmail(email)
+	user, err := a.repo.GetActiveUserByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, errorsx.ErrCodeEmailNotVerified) {
 			return nil, "", errorsx.ErrCodeEmailNotVerified
 		}
+		if errors.Is(err, errorsx.ErrTimeout) || errors.Is(err, errorsx.ErrCanceled) {
+			return nil, "", err
+		}
 
+		return nil, "", errorsx.ErrInvalidCredentials
+	}
+	if user == nil {
 		return nil, "", errorsx.ErrInvalidCredentials
 	}
 
@@ -224,9 +230,12 @@ func (a *AuthUseCase) Verify2FALogin(ctx context.Context, sessionID string, code
 		return nil, "", fmt.Errorf("ID de usuario inválido en sesión")
 	}
 
-	user, err := a.repo.GetByID(userID)
+	user, err := a.repo.GetByID(ctx, userID)
 	if err != nil {
 		return nil, "", err
+	}
+	if user == nil {
+		return nil, "", errorsx.Unauthorized("Sesión temporal inválida")
 	}
 
 	if !utils.VerifyTOTP(user.TwoFactorSecret, code) {
@@ -256,12 +265,12 @@ func (a *AuthUseCase) Verify2FALogin(ctx context.Context, sessionID string, code
 	return user, refreshToken, nil
 }
 
-func (a *AuthUseCase) VerifyEmail(email string) error {
+func (a *AuthUseCase) VerifyEmail(ctx context.Context, email string) error {
 	if email == "" || len(email) <= 10 || !utils.EmailRegex.MatchString(email) {
 		return errorsx.BadRequest("Correo electrónico inválido")
 	}
 
-	exists, err := a.repo.ExistsByEmail(email)
+	exists, err := a.repo.ExistsByEmail(ctx, email)
 	if err != nil {
 		return fmt.Errorf("error verificando email: %w", err)
 	}
@@ -272,12 +281,12 @@ func (a *AuthUseCase) VerifyEmail(email string) error {
 	return nil
 }
 
-func (a *AuthUseCase) ExistsByEmail(email string) (bool, error) {
+func (a *AuthUseCase) ExistsByEmail(ctx context.Context, email string) (bool, error) {
 	if email == "" || len(email) <= 10 || !utils.EmailRegex.MatchString(email) {
 		return false, errorsx.BadRequest("Correo electrónico inválido")
 	}
 
-	exists, err := a.repo.ExistsByEmail(email)
+	exists, err := a.repo.ExistsByEmail(ctx, email)
 	if err != nil {
 		return false, fmt.Errorf("error checking email existence: %w", err)
 	}
@@ -285,14 +294,17 @@ func (a *AuthUseCase) ExistsByEmail(email string) (bool, error) {
 	return exists, nil
 }
 
-func (a *AuthUseCase) GetSession(userId uint64) (*models.Auth, error) {
+func (a *AuthUseCase) GetSession(ctx context.Context, userId uint64) (*models.Auth, error) {
 	if userId == 0 {
 		return nil, fmt.Errorf("El ID de usuario no puede ser cero")
 	}
 
-	user, err := a.repo.GetByID(userId)
+	user, err := a.repo.GetByID(ctx, userId)
 	if err != nil {
 		return nil, fmt.Errorf("error fetching user: %w", err)
+	}
+	if user == nil {
+		return nil, errorsx.NotFound("Usuario no encontrado")
 	}
 
 	user.PasswordHash = ""
@@ -300,12 +312,12 @@ func (a *AuthUseCase) GetSession(userId uint64) (*models.Auth, error) {
 	return user, nil
 }
 
-func (a *AuthUseCase) GetBasicByID(id uint64) (*UserBasic, error) {
+func (a *AuthUseCase) GetBasicByID(ctx context.Context, id uint64) (*UserBasic, error) {
 	if id == 0 {
 		return nil, fmt.Errorf("El ID de usuario no puede ser cero")
 	}
 
-	return a.repo.GetBasicByID(id)
+	return a.repo.GetBasicByID(ctx, id)
 }
 
 func (a *AuthUseCase) RefreshToken(ctx context.Context, token string) (string, error) {
@@ -332,8 +344,11 @@ func (a *AuthUseCase) ForwardEmailVerification(ctx context.Context, email string
 		return errorsx.BadRequest("Correo electrónico inválido")
 	}
 
-	user, err := a.repo.GetByEmailAny(email)
+	user, err := a.repo.GetByEmailAny(ctx, email)
 	if err != nil {
+		if errors.Is(err, errorsx.ErrTimeout) || errors.Is(err, errorsx.ErrCanceled) {
+			return err
+		}
 		return errorsx.NotFound("No se encontró el correo electrónico")
 	}
 	if user == nil {
@@ -393,8 +408,8 @@ func (a *AuthUseCase) ConfirmAccount(ctx context.Context, userId uint64, token s
 		return errorsx.BadRequest("Token inválido")
 	}
 
-	if err := a.repo.UpdateEmailConfirm(userId); err != nil {
-		return fmt.Errorf("No se pudo confirmar el correo electrónico")
+	if err := a.repo.UpdateEmailConfirm(ctx, userId); err != nil {
+		return fmt.Errorf("No se pudo confirmar el correo electrónico: %w", err)
 	}
 
 	a.rd.Del(ctx, confirmKey)
@@ -407,8 +422,15 @@ func (a *AuthUseCase) SendPasswordReset(ctx context.Context, email string) error
 		return errorsx.BadRequest("Correo electrónico inválido")
 	}
 
-	user, err := a.repo.GetBasicByEmail(email)
+	user, err := a.repo.GetBasicByEmail(ctx, email)
 	if err != nil {
+		if errors.Is(err, errorsx.ErrTimeout) || errors.Is(err, errorsx.ErrCanceled) {
+			return err
+		}
+		log.Printf("Password reset requested for non-existent email: %s", email)
+		return nil
+	}
+	if user == nil {
 		log.Printf("Password reset requested for non-existent email: %s", email)
 		return nil
 	}
@@ -441,7 +463,7 @@ func (a *AuthUseCase) SendPasswordReset(ctx context.Context, email string) error
 	return nil
 }
 
-func (a *AuthUseCase) ResetPassword(userId uint64, newPassword string) error {
+func (a *AuthUseCase) ResetPassword(ctx context.Context, userId uint64, newPassword string) error {
 	if newPassword == "" || len(newPassword) < 6 {
 		return errorsx.BadRequest("La contraseña debe tener al menos 6 caracteres")
 	}
@@ -451,15 +473,15 @@ func (a *AuthUseCase) ResetPassword(userId uint64, newPassword string) error {
 		return fmt.Errorf("No se pudo restablecer la contraseña")
 	}
 
-	err = a.repo.UpdatePassword(userId, hashedPassword)
+	err = a.repo.UpdatePassword(ctx, userId, hashedPassword)
 	if err != nil {
-		return fmt.Errorf("No se pudo restablecer la contraseña")
+		return fmt.Errorf("No se pudo restablecer la contraseña: %w", err)
 	}
 
 	return nil
 }
 
-func (a *AuthUseCase) UpdatePassword(userId uint64, currentPassword string, newPassword string) error {
+func (a *AuthUseCase) UpdatePassword(ctx context.Context, userId uint64, currentPassword string, newPassword string) error {
 	if userId == 0 {
 		return fmt.Errorf("El ID de usuario no puede ser cero")
 	}
@@ -468,8 +490,11 @@ func (a *AuthUseCase) UpdatePassword(userId uint64, currentPassword string, newP
 		return errorsx.BadRequest("La contraseña debe tener al menos 6 caracteres")
 	}
 
-	user, err := a.repo.GetByID(userId)
+	user, err := a.repo.GetByID(ctx, userId)
 	if err != nil {
+		return fmt.Errorf("error fetching user: %w", err)
+	}
+	if user == nil {
 		return errorsx.NotFound("No se encontró el usuario")
 	}
 
@@ -482,34 +507,37 @@ func (a *AuthUseCase) UpdatePassword(userId uint64, currentPassword string, newP
 		return fmt.Errorf("No se pudo actualizar la contraseña")
 	}
 
-	err = a.repo.UpdatePassword(userId, hashedPassword)
+	err = a.repo.UpdatePassword(ctx, userId, hashedPassword)
 	if err != nil {
-		return fmt.Errorf("No se pudo actualizar la contraseña")
+		return fmt.Errorf("No se pudo actualizar la contraseña: %w", err)
 	}
 
 	return nil
 }
 
-func (a *AuthUseCase) Deactivate(userId uint64) error {
+func (a *AuthUseCase) Deactivate(ctx context.Context, userId uint64) error {
 	if userId == 0 {
 		return fmt.Errorf("El ID de usuario no puede ser cero")
 	}
 
-	err := a.repo.ChangeStatus(userId, false)
+	err := a.repo.ChangeStatus(ctx, userId, false)
 	if err != nil {
-		return fmt.Errorf("No se pudo desactivar el usuario")
+		return fmt.Errorf("No se pudo desactivar el usuario: %w", err)
 	}
 
 	return nil
 }
 
-func (a *AuthUseCase) EnableTWOFA(userId uint64) (string, string, error) {
+func (a *AuthUseCase) EnableTWOFA(ctx context.Context, userId uint64) (string, string, error) {
 	if userId == 0 {
 		return "", "", fmt.Errorf("El ID de usuario no puede ser cero")
 	}
 
-	user, err := a.repo.GetByID(userId)
+	user, err := a.repo.GetByID(ctx, userId)
 	if err != nil {
+		return "", "", fmt.Errorf("error fetching user: %w", err)
+	}
+	if user == nil {
 		return "", "", errorsx.NotFound("El usuario no existe")
 	}
 
@@ -518,21 +546,24 @@ func (a *AuthUseCase) EnableTWOFA(userId uint64) (string, string, error) {
 		return "", "", fmt.Errorf("No se pudo generar el secreto de 2FA")
 	}
 
-	err = a.repo.SetTwoFactor(userId, true, secret)
+	err = a.repo.SetTwoFactor(ctx, userId, true, secret)
 	if err != nil {
-		return "", "", fmt.Errorf("No se pudo habilitar la autenticación de dos factores")
+		return "", "", fmt.Errorf("No se pudo habilitar la autenticación de dos factores: %w", err)
 	}
 
 	return uri, secret, nil
 }
 
-func (a *AuthUseCase) VerifyTOTP(userId uint64, code string) (bool, error) {
+func (a *AuthUseCase) VerifyTOTP(ctx context.Context, userId uint64, code string) (bool, error) {
 	if userId == 0 {
 		return false, fmt.Errorf("El ID de usuario no puede ser cero")
 	}
 
-	user, err := a.repo.GetByID(userId)
+	user, err := a.repo.GetByID(ctx, userId)
 	if err != nil {
+		return false, fmt.Errorf("error fetching user: %w", err)
+	}
+	if user == nil {
 		return false, errorsx.NotFound("El usuario no existe")
 	}
 
@@ -543,14 +574,14 @@ func (a *AuthUseCase) VerifyTOTP(userId uint64, code string) (bool, error) {
 	return utils.VerifyTOTP(user.TwoFactorSecret, code), nil
 }
 
-func (a *AuthUseCase) DisableTWOFA(userId uint64) error {
+func (a *AuthUseCase) DisableTWOFA(ctx context.Context, userId uint64) error {
 	if userId == 0 {
 		return fmt.Errorf("El ID de usuario no puede ser cero")
 	}
 
-	err := a.repo.SetTwoFactor(userId, false, "")
+	err := a.repo.SetTwoFactor(ctx, userId, false, "")
 	if err != nil {
-		return fmt.Errorf("No se pudo deshabilitar la autenticación de dos factores")
+		return fmt.Errorf("No se pudo deshabilitar la autenticación de dos factores: %w", err)
 	}
 
 	return nil
@@ -575,7 +606,7 @@ func (a *AuthUseCase) UpdateEmail(ctx context.Context, authID uint64, newEmail s
 		return errorsx.BadRequest("Correo electrónico inválido")
 	}
 
-	exists, err := a.repo.ExistsByEmail(newEmail)
+	exists, err := a.repo.ExistsByEmail(ctx, newEmail)
 	if err != nil {
 		return fmt.Errorf("error checking email: %w", err)
 	}
@@ -584,8 +615,8 @@ func (a *AuthUseCase) UpdateEmail(ctx context.Context, authID uint64, newEmail s
 		return errorsx.Conflict("El correo electrónico ya se encuentra registrado")
 	}
 
-	if err := a.repo.UpdateEmail(authID, newEmail); err != nil {
-		return fmt.Errorf("No se pudo actualizar el correo electrónico")
+	if err := a.repo.UpdateEmail(ctx, authID, newEmail); err != nil {
+		return fmt.Errorf("No se pudo actualizar el correo electrónico: %w", err)
 	}
 
 	if err := a.ForwardEmailVerification(ctx, newEmail); err != nil {

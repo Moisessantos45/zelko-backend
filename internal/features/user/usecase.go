@@ -58,7 +58,7 @@ func (uc *UserUseCase) Create(ctx context.Context, authID uint64, firstName, las
 
 	log.Printf("Creating user with AuthID: %d", newUser.AuthID)
 
-	err = uc.repo.WithTransaction(func(repo *PostgresRepository) error {
+	err = uc.repo.WithTransaction(ctx, func(repo *PostgresRepository) error {
 		if err := repo.Create(ctx, newUser); err != nil {
 			return err
 		}

@@ -148,7 +148,7 @@ func (h *AuthHandler) GetSession(c *gin.Context) {
 		return
 	}
 
-	session, err := h.s.GetSession(userID)
+	session, err := h.s.GetSession(c.Request.Context(), userID)
 	if err != nil {
 		helper.RespondError(c, err)
 		return
@@ -205,7 +205,7 @@ func (h *AuthHandler) VerifyEmail(c *gin.Context) {
 		return
 	}
 
-	err := h.s.VerifyEmail(req.Email)
+	err := h.s.VerifyEmail(c.Request.Context(), req.Email)
 	if err != nil {
 		helper.RespondError(c, err)
 		return
@@ -268,7 +268,7 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 		return
 	}
 
-	err = h.s.ResetPassword(userId, req.NewPassword)
+	err = h.s.ResetPassword(c.Request.Context(), userId, req.NewPassword)
 	if err != nil {
 		helper.RespondError(c, err)
 		return
@@ -294,7 +294,7 @@ func (h *AuthHandler) UpdatePassword(c *gin.Context) {
 		return
 	}
 
-	err = h.s.UpdatePassword(userID, req.CurrentPassword, req.NewPassword)
+	err = h.s.UpdatePassword(c.Request.Context(), userID, req.CurrentPassword, req.NewPassword)
 	if err != nil {
 		helper.RespondError(c, err)
 		return
@@ -310,7 +310,7 @@ func (h *AuthHandler) EnableTWOFA(c *gin.Context) {
 		return
 	}
 
-	uri, secret, err := h.s.EnableTWOFA(userID)
+	uri, secret, err := h.s.EnableTWOFA(c.Request.Context(), userID)
 	if err != nil {
 		helper.RespondError(c, err)
 		return
@@ -345,7 +345,7 @@ func (h *AuthHandler) TestVerifyTOTP(c *gin.Context) {
 		return
 	}
 
-	valid, err := h.s.VerifyTOTP(userID, req.Code)
+	valid, err := h.s.VerifyTOTP(c.Request.Context(), userID, req.Code)
 	if err != nil {
 		helper.RespondError(c, err)
 		return
@@ -361,7 +361,7 @@ func (h *AuthHandler) DisableTWOFA(c *gin.Context) {
 		return
 	}
 
-	err = h.s.DisableTWOFA(userID)
+	err = h.s.DisableTWOFA(c.Request.Context(), userID)
 	if err != nil {
 		helper.RespondError(c, err)
 		return

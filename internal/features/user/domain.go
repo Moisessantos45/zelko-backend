@@ -15,7 +15,7 @@ type Detail struct {
 }
 
 type Repository interface {
-	WithTransaction(fn func(repo *PostgresRepository) error) error
+	WithTransaction(ctx context.Context, fn func(repo *PostgresRepository) error) error
 	GetIDByAuthID(ctx context.Context, authID uint64) (uint64, error)
 	GetByAuthID(ctx context.Context, authID uint64) (*Detail, error)
 	GetEmailByID(ctx context.Context, id uint64) (string, error)

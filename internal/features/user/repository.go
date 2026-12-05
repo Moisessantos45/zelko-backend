@@ -19,8 +19,8 @@ func NewPostgresRepository(db *gorm.DB) Repository {
 	return &PostgresRepository{db: db}
 }
 
-func (r *PostgresRepository) WithTransaction(fn func(repo *PostgresRepository) error) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
+func (r *PostgresRepository) WithTransaction(ctx context.Context, fn func(repo *PostgresRepository) error) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		txRepo := &PostgresRepository{db: tx}
 		return fn(txRepo)
 	})
