@@ -48,7 +48,7 @@ func (r *PostgresRepository) List(ctx context.Context, userID uint64, offset, li
 		return nil, 0, helper.TranslateDBError(err)
 	}
 
-	if err := queryData.Offset(offset).Limit(limit).
+	if err := queryData.Order("created_at DESC").Offset(offset).Limit(limit).
 		Find(&documents).Error; err != nil {
 		return nil, 0, helper.TranslateDBError(err)
 	}
